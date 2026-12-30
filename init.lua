@@ -510,6 +510,36 @@ local function castTheRay(player, reach)
   return pointed_thing
 end
 
+---does the current right-click (with an empty hand) pick up or put down a node?
+local function isClickUsed(player)
+  local p_data = getPlayerData(player:get_player_name())
+  if p_data.inv ~= nil or p_data.click_used then
+    return true
+  end
+  if not player:get_player_control().sneak then
+    return false
+  end
+  local pointed_thing = castTheRay(player, RayDistance)
+  if pointed_thing == nil or isBlacklisted(pointed_thing.under) then
+    return false
+  end
+  return I_have_hands.allow_all or next(core.get_meta(pointed_thing.under):get_inventory():get_lists()) ~= nil
+end
+
+---NOTE(COMPAT): mineclonia, right-clicking with an empty hand places the offhand item or, in creative mode,
+--- puts a stack of the pointed node into the hand. This must not happen when the click is used by this mod.
+core.register_on_mods_loaded(function()
+  local hand_on_place = core.registered_items[""].on_place or core.item_place
+  core.override_item("", {
+    on_place = function(itemstack, placer, pointed_thing)
+      if placer and placer:is_player() and isClickUsed(placer) then
+        return core.item_place(itemstack, placer, pointed_thing) -- only calls on_rightclick of the node
+      end
+      return hand_on_place(itemstack, placer, pointed_thing)
+    end
+  })
+end)
+
 
 ---@class hud_id
 ---@field player_name string
@@ -663,6 +693,7 @@ core.register_globalstep(function(dtime)
                 if p_control.sneak == true then -- must be sneaking (as if to reach down for it)
                   if isBlacklisted(pointed_thing.under) == false then
                     I_have_hands.pickupInv(p_name, pointed_thing)
+                    p_data.click_used = true
                   end
                 end
               end
@@ -672,6 +703,7 @@ core.register_globalstep(function(dtime)
               if pointed_thing.above then
                 -- core.log("placing at: " .. dump(pointed_thing.above))
                 I_have_hands.putDownInv(p_name, pointed_thing)
+                p_data.click_used = true
               end
             end
             --- check that hand is empty
@@ -679,6 +711,7 @@ core.register_globalstep(function(dtime)
         end
       else
         p_data.pressed_button = false
+        p_data.click_used = false
       end
     end
   end
